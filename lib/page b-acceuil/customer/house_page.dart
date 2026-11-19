@@ -10,7 +10,9 @@ import 'package:baxa/page b-acceuil/customer/annulation_confirmation_page.dart';
 import 'package:baxa/services/notifications/gestionnaire_annulations_page.dart';
 import 'package:baxa/services/reservation_rules_service.dart';
 import 'package:baxa/services/time_zone_service.dart';
+import 'package:baxa/widgets/onboarding_widgets.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -52,6 +54,16 @@ class _HousePageState extends State<HousePage>
   // un rebuild. Ce timer ne fait que forcer ce rebuild périodiquement.
   Timer? _appointmentsTick;
 
+  // Mise en avant unique de la carte « En cours » : la toute première fois
+  // qu'un créneau du client démarre, l'accueil éclaire sa carte et explique
+  // qu'un appui ouvre le ticket (voir _maybeShowTicketHint). Les clés ne
+  // sont posées que sur UNE carte (la première en cours) — deux cartes en
+  // cours en même temps partageraient sinon la même GlobalKey.
+  final GlobalKey _ticketHintCardKey = GlobalKey();
+  final GlobalKey _ticketHintThumbKey = GlobalKey();
+  bool? _ticketHintSeen; // null tant que la préférence n'est pas lue
+  bool _ticketHintPending = false;
+
   late final AnimationController _headerAnimCtrl;
   late final Animation<double> _headerFade;
   late final Animation<Offset> _headerSlide;
@@ -86,6 +98,7 @@ class _HousePageState extends State<HousePage>
     _headerAnimCtrl.forward();
     _checkPendingCancellation();
     _loadPrenom();
+    _loadTicketHintSeen();
     final user = FirebaseAuth.instance.currentUser;
     if (user != null) {
       // Réveil anticipé de la fonction de réservation : une annulation
@@ -130,6 +143,77 @@ class _HousePageState extends State<HousePage>
         setState(() => _prenom = doc.data()?['prenom'] as String?);
       }
     } catch (_) {}
+  }
+
+  // ── Mise en avant unique de la carte « En cours » ─────────────────────────
+
+  String get _ticketHintKey =>
+      'ticket_card_hint_seen_${FirebaseAuth.instance.currentUser?.uid ?? ''}';
+
+  Future<void> _loadTicketHintSeen() async {
+    bool seen = true; // en cas d'échec de lecture : ne rien montrer
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      seen = prefs.getBool(_ticketHintKey) ?? false;
+    } catch (_) {}
+    if (mounted) setState(() => _ticketHintSeen = seen);
+  }
+
+  /// Appelée au build de la carte « En cours » ciblée. Ne fait rien si la
+  /// mise en avant a déjà été vue (ou pas encore chargée) ; sinon la tente
+  /// après la frame courante, quand la carte a sa position à l'écran.
+  void _scheduleTicketHint(VoidCallback openTicket) {
+    if (_ticketHintSeen != false || _ticketHintPending) return;
+    _ticketHintPending = true;
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _maybeShowTicketHint(openTicket),
+    );
+  }
+
+  Future<void> _maybeShowTicketHint(VoidCallback openTicket) async {
+    // Pas maintenant si l'accueil n'est pas réellement à l'écran : autre
+    // onglet (IndexedStack garde la page construite) ou une page par-dessus
+    // (ticket, recherche...). Un prochain build retentera — le tick de 10 s,
+    // le retour sur l'onglet ou la fermeture de la page en déclenchent un.
+    final visible =
+        Visibility.of(context) && (ModalRoute.of(context)?.isCurrent ?? false);
+    final cardContext = _ticketHintCardKey.currentContext;
+    if (!mounted || !visible || cardContext == null) {
+      _ticketHintPending = false;
+      return;
+    }
+
+    // Marqué vu AVANT d'afficher : une seule apparition, même si l'app est
+    // tuée pendant la mise en avant.
+    _ticketHintSeen = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_ticketHintKey, true);
+    } catch (_) {}
+
+    // Ramène la carte dans l'écran si la page (ou la liste horizontale) a
+    // été défilée — sans bouger quoi que ce soit si elle est déjà visible.
+    if (!cardContext.mounted) return;
+    await Scrollable.ensureVisible(
+      cardContext,
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeOut,
+      alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+    );
+    if (!mounted) return;
+
+    final tappedCard = await showTargetSpotlight(
+      context,
+      targetKey: _ticketHintCardKey,
+      pointerKey: _ticketHintThumbKey,
+      borderRadius: 16,
+      title: 'Votre créneau a commencé',
+      body:
+          'Touchez la carte pour afficher votre ticket. '
+          'C\'est lui qu\'on vous demandera au guichet.',
+    );
+    _ticketHintPending = false;
+    if (tappedCard && mounted) openTicket();
   }
 
   String _getGreeting() {
@@ -734,6 +818,14 @@ class _HousePageState extends State<HousePage>
 
         if (displayDocs.isEmpty) return _buildEmptyAppointments();
 
+        // Liste triée par début de créneau : si une carte est en cours,
+        // c'est forcément la première — c'est elle que vise la mise en avant.
+        final firstData = displayDocs.first.data() as Map<String, dynamic>;
+        final hintTargetId =
+            !now.isBefore((firstData['slotStart'] as Timestamp).toDate())
+            ? displayDocs.first.id
+            : null;
+
         // Hauteur dictée par le contenu réel (IntrinsicHeight) plutôt qu'une
         // valeur fixe devinée à l'avance — un rendu de police légèrement
         // plus haut sur certains appareils (observé sur un Xiaomi Android 16)
@@ -746,7 +838,10 @@ class _HousePageState extends State<HousePage>
               children: [
                 for (var i = 0; i < displayDocs.length; i++) ...[
                   if (i > 0) const SizedBox(width: 12),
-                  _buildAppointmentCard(displayDocs[i]),
+                  _buildAppointmentCard(
+                    displayDocs[i],
+                    isHintTarget: displayDocs[i].id == hintTargetId,
+                  ),
                 ],
               ],
             ),
@@ -756,7 +851,10 @@ class _HousePageState extends State<HousePage>
     );
   }
 
-  Widget _buildAppointmentCard(DocumentSnapshot doc) {
+  Widget _buildAppointmentCard(
+    DocumentSnapshot doc, {
+    bool isHintTarget = false,
+  }) {
     final data = doc.data() as Map<String, dynamic>;
     final storedName = (data['companyName'] as String?)?.isNotEmpty == true
         ? data['companyName'] as String
@@ -765,13 +863,15 @@ class _HousePageState extends State<HousePage>
         : null;
     final companyId = data['companyId'] as String?;
 
-    if (storedName != null) {
-      return _buildAppointmentCardContent(doc, data, storedName);
-    }
+    Widget content(String name) => _buildAppointmentCardContent(
+      doc,
+      data,
+      name,
+      isHintTarget: isHintTarget,
+    );
 
-    if (companyId == null) {
-      return _buildAppointmentCardContent(doc, data, 'Réservation');
-    }
+    if (storedName != null) return content(storedName);
+    if (companyId == null) return content('Réservation');
 
     return FutureBuilder<DocumentSnapshot>(
       future: FirebaseFirestore.instance
@@ -784,7 +884,7 @@ class _HousePageState extends State<HousePage>
           final d = snap.data!.data() as Map<String, dynamic>?;
           name = (d?['nom'] as String?) ?? 'Réservation';
         }
-        return _buildAppointmentCardContent(doc, data, name);
+        return content(name);
       },
     );
   }
@@ -792,8 +892,9 @@ class _HousePageState extends State<HousePage>
   Widget _buildAppointmentCardContent(
     DocumentSnapshot doc,
     Map<String, dynamic> data,
-    String companyName,
-  ) {
+    String companyName, {
+    bool isHintTarget = false,
+  }) {
     final slotStart = (data['slotStart'] as Timestamp).toDate();
     final slotEnd = (data['slotEnd'] as Timestamp).toDate();
     final queueName = data['queueName'] as String? ?? '';
@@ -804,18 +905,23 @@ class _HousePageState extends State<HousePage>
     // produit : avant/après, il n'y a rien à prouver, pas la peine que la
     // carte devienne un bouton).
     final isOngoing = !now.isBefore(slotStart) && now.isBefore(slotEnd);
+    if (isOngoing) {
+      return _buildOngoingCard(
+        doc,
+        companyName: companyName,
+        queueName: queueName,
+        slotStart: slotStart,
+        slotEnd: slotEnd,
+        isHintTarget: isHintTarget,
+      );
+    }
 
     return Container(
       width: 260,
       decoration: BoxDecoration(
-        color: isOngoing ? _greenLight : Colors.white,
+        color: Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isOngoing
-              ? _green.withValues(alpha: 0.35)
-              : Colors.grey.shade100,
-          width: 1,
-        ),
+        border: Border.all(color: Colors.grey.shade100, width: 1),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.05),
@@ -826,158 +932,281 @@ class _HousePageState extends State<HousePage>
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(15),
-        child: InkWell(
-          onTap: isOngoing
-              ? () => _openTicket(companyName, queueName, slotStart, slotEnd)
-              : null,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Container(width: 4, color: _green),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(6),
-                            decoration: BoxDecoration(
-                              color: isOngoing ? Colors.white : _greenLight,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: const Icon(
-                              Icons.event_available_rounded,
-                              color: _green,
-                              size: 14,
-                            ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(width: 4, color: _green),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            color: _greenLight,
+                            borderRadius: BorderRadius.circular(8),
                           ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              companyName,
-                              style: GoogleFonts.poppins(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 12,
-                                color: _dark,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                          child: const Icon(
+                            Icons.event_available_rounded,
+                            color: _green,
+                            size: 14,
                           ),
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: isOngoing ? Colors.white : _greenLight,
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(
-                                color: _green.withValues(alpha: 0.3),
-                                width: 1,
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(
-                                  Icons.check_circle_rounded,
-                                  size: 9,
-                                  color: _green,
-                                ),
-                                const SizedBox(width: 3),
-                                Text(
-                                  isOngoing ? 'En cours' : 'Confirmé',
-                                  style: const TextStyle(
-                                    fontSize: 9,
-                                    color: _green,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (queueName.isNotEmpty && queueName != companyName) ...[
-                        const SizedBox(height: 2),
-                        Padding(
-                          padding: const EdgeInsets.only(left: 34),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
                           child: Text(
-                            queueName,
-                            style: TextStyle(
-                              fontSize: 12,
+                            companyName,
+                            style: GoogleFonts.poppins(
                               fontWeight: FontWeight.w700,
-                              color: Colors.grey.shade500,
+                              fontSize: 12,
+                              color: _dark,
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                      ],
-                      const SizedBox(height: 8),
-                      Text(
-                        _getRelativeTime(slotStart),
-                        style: GoogleFonts.poppins(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: _dark,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.access_time_rounded,
-                            size: 12,
-                            color: _green,
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 3,
                           ),
-                          const SizedBox(width: 4),
-                          Text(
-                            '${_timeFmt.format(slotStart)} – ${_timeFmt.format(slotEnd)}',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: _green,
+                          decoration: BoxDecoration(
+                            color: _greenLight,
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: _green.withValues(alpha: 0.3),
+                              width: 1,
                             ),
                           ),
-                        ],
-                      ),
-                      // Affordance visible seulement pendant que la carte est
-                      // réellement cliquable — sans ça le fond verdâtre seul
-                      // ne dit pas clairement que la carte mène au ticket.
-                      if (isOngoing) ...[
-                        const SizedBox(height: 6),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          children: [
-                            Text(
-                              'Voir mon ticket',
-                              style: GoogleFonts.poppins(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.check_circle_rounded,
+                                size: 9,
                                 color: _green,
                               ),
+                              const SizedBox(width: 3),
+                              const Text(
+                                'Confirmé',
+                                style: TextStyle(
+                                  fontSize: 9,
+                                  color: _green,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (queueName.isNotEmpty && queueName != companyName) ...[
+                      const SizedBox(height: 2),
+                      Padding(
+                        padding: const EdgeInsets.only(left: 34),
+                        child: Text(
+                          queueName,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.grey.shade500,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    Text(
+                      _getRelativeTime(slotStart),
+                      style: GoogleFonts.poppins(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: _dark,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.access_time_rounded,
+                          size: 12,
+                          color: _green,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          '${_timeFmt.format(slotStart)} – ${_timeFmt.format(slotEnd)}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: _green,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    _CancelButton(onTap: () => _showCancelSheet(doc)),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ── Carte « En cours » ────────────────────────────────────────────────────
+  // Fond blanc comme les autres cartes ; ce qui la distingue, c'est la
+  // vignette du ticket à droite — repère visuel, PAS un bouton à part :
+  // toute la carte ouvre le ticket (sauf « Je ne viens plus », qui garde
+  // son propre appui).
+  Widget _buildOngoingCard(
+    DocumentSnapshot doc, {
+    required String companyName,
+    required String queueName,
+    required DateTime slotStart,
+    required DateTime slotEnd,
+    required bool isHintTarget,
+  }) {
+    void openTicket() =>
+        _openTicket(companyName, queueName, slotStart, slotEnd);
+
+    if (isHintTarget) _scheduleTicketHint(openTicket);
+
+    return Container(
+      key: isHintTarget ? _ticketHintCardKey : null,
+      width: 260,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: _green.withValues(alpha: 0.25), width: 1),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.08),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(15),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: openTicket,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(width: 4, color: _green),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    companyName,
+                                    style: GoogleFonts.poppins(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 12,
+                                      color: _dark,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  if (queueName.isNotEmpty &&
+                                      queueName != companyName) ...[
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      queueName,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: Colors.grey.shade500,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ],
+                                  const SizedBox(height: 8),
+                                  Row(
+                                    children: [
+                                      Container(
+                                        width: 6,
+                                        height: 6,
+                                        decoration: BoxDecoration(
+                                          color: _green,
+                                          shape: BoxShape.circle,
+                                          boxShadow: [
+                                            BoxShadow(
+                                              color: _green.withValues(
+                                                alpha: 0.2,
+                                              ),
+                                              spreadRadius: 3,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      const SizedBox(width: 7),
+                                      Text(
+                                        'En cours',
+                                        style: GoogleFonts.poppins(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                          color: _green,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Row(
+                                    children: [
+                                      const Icon(
+                                        Icons.access_time_rounded,
+                                        size: 12,
+                                        color: _green,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        '${_timeFmt.format(slotStart)} – ${_timeFmt.format(slotEnd)}',
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: _green,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
                             ),
-                            const Icon(
-                              Icons.chevron_right_rounded,
-                              size: 15,
-                              color: _green,
+                            const SizedBox(width: 10),
+                            _TicketThumbnail(
+                              key: isHintTarget ? _ticketHintThumbKey : null,
                             ),
                           ],
                         ),
+                        const SizedBox(height: 8),
+                        _CancelButton(onTap: () => _showCancelSheet(doc)),
                       ],
-                      const SizedBox(height: 6),
-                      _CancelButton(onTap: () => _showCancelSheet(doc)),
-                    ],
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -1384,6 +1613,83 @@ class _HousePageState extends State<HousePage>
           ),
         ],
       ),
+    );
+  }
+}
+
+// Petit ticket vert à droite de la carte « En cours » : encoches latérales
+// (demi-cercles de la couleur de la carte), icône ticket et « Ouvrir ».
+// Purement décoratif — l'appui est géré par toute la carte.
+class _TicketThumbnail extends StatelessWidget {
+  const _TicketThumbnail({super.key});
+
+  static const Color _green = Color(0xFF4B8B5E);
+
+  @override
+  Widget build(BuildContext context) {
+    return ExcludeSemantics(
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: SizedBox(
+          width: 62,
+          height: 78,
+          child: Stack(
+            children: [
+              const Positioned.fill(child: ColoredBox(color: _green)),
+              const Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.confirmation_number_outlined,
+                      color: Colors.white,
+                      size: 22,
+                    ),
+                    SizedBox(height: 4),
+                    _OpenLabel(),
+                  ],
+                ),
+              ),
+              for (final left in [true, false])
+                Positioned(
+                  left: left ? -6 : null,
+                  right: left ? null : -6,
+                  top: 33,
+                  child: Container(
+                    width: 12,
+                    height: 12,
+                    decoration: const BoxDecoration(
+                      color: Colors.white,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _OpenLabel extends StatelessWidget {
+  const _OpenLabel();
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          'Ouvrir',
+          style: GoogleFonts.poppins(
+            fontSize: 10,
+            fontWeight: FontWeight.w700,
+            color: Colors.white,
+          ),
+        ),
+        const Icon(Icons.chevron_right_rounded, size: 13, color: Colors.white),
+      ],
     );
   }
 }

@@ -1410,9 +1410,11 @@ function reservationStageContent(
       // fois — voir la discussion sur la fraude aux notifications.
       return {
         title: `🟢 ${place} · ${formatDayMonth(slotStart, tz)}`,
+        // L'appui sur cette notif ouvre directement le ticket vivant (voir
+        // deepLink "ticket" dans sendPushOnNotification) — on le dit.
         body:
-          `C'est ton tour (${formatHourRange(slotStart, slotEnd, tz)}), ` +
-          "présente-toi maintenant ✅",
+          `C'est ton tour (${formatHourRange(slotStart, slotEnd, tz)}) ✅ ` +
+          "Touche ici pour afficher ton ticket.",
       };
     case "passed":
       return {

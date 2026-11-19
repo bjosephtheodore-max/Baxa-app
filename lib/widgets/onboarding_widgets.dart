@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 
 const Color _kGreen = Color(0xFF4B8B5E);
 
@@ -40,7 +41,11 @@ class _PulsingDotState extends State<PulsingDot>
         height: 16,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: Color.lerp(const Color(0xFF2E7D48), const Color(0xFF6DD68A), _anim.value),
+          color: Color.lerp(
+            const Color(0xFF2E7D48),
+            const Color(0xFF6DD68A),
+            _anim.value,
+          ),
           boxShadow: [
             BoxShadow(
               color: _kGreen.withValues(alpha: 0.65 + _anim.value * 0.35),
@@ -179,7 +184,9 @@ class _PulsingHintState extends State<PulsingHint>
               borderRadius: BorderRadius.circular(24),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.30 + _anim.value * 0.20),
+                  color: Colors.black.withValues(
+                    alpha: 0.30 + _anim.value * 0.20,
+                  ),
                   blurRadius: 14 + _anim.value * 10,
                   offset: const Offset(0, 4),
                 ),
@@ -383,7 +390,10 @@ Future<void> showIconDiscoverySpotlight(
                     ),
                     child: const Text(
                       'Compris !',
-                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                 ),
@@ -394,4 +404,259 @@ Future<void> showIconDiscoverySpotlight(
       ),
     ),
   );
+}
+
+// ── Mise en avant d'un élément réel, à sa place ─────────────────────────────
+// Assombrit tout l'écran SAUF l'élément ciblé (découpé dans le voile, entouré
+// d'un liseré vert qui pulse) et pose une bulle d'explication juste en
+// dessous (ou au-dessus s'il n'y a pas la place), sa pointe dirigée vers
+// [pointerKey] (par défaut le centre de la cible).
+//
+// Renvoie true si la personne a touché l'élément lui-même — à l'appelant
+// d'enchaîner sur l'action normale de cet élément —, false pour le bouton
+// de fermeture ou un appui ailleurs.
+Future<bool> showTargetSpotlight(
+  BuildContext context, {
+  required GlobalKey targetKey,
+  GlobalKey? pointerKey,
+  required String title,
+  required String body,
+  String dismissLabel = 'Compris',
+  double borderRadius = 16,
+}) async {
+  Rect? globalRect(GlobalKey? key) {
+    final box = key?.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return null;
+    return box.localToGlobal(Offset.zero) & box.size;
+  }
+
+  final target = globalRect(targetKey);
+  if (target == null) return false;
+  final pointerX = (globalRect(pointerKey) ?? target).center.dx;
+
+  final tapped = await showGeneralDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    barrierColor: Colors.transparent,
+    transitionDuration: const Duration(milliseconds: 280),
+    pageBuilder: (ctx, _, _) => _TargetSpotlight(
+      target: target,
+      pointerX: pointerX,
+      borderRadius: borderRadius,
+      title: title,
+      body: body,
+      dismissLabel: dismissLabel,
+    ),
+    transitionBuilder: (ctx, anim, _, child) => FadeTransition(
+      opacity: CurvedAnimation(parent: anim, curve: Curves.easeOut),
+      child: child,
+    ),
+  );
+  return tapped ?? false;
+}
+
+class _TargetSpotlight extends StatefulWidget {
+  final Rect target;
+  final double pointerX;
+  final double borderRadius;
+  final String title;
+  final String body;
+  final String dismissLabel;
+
+  const _TargetSpotlight({
+    required this.target,
+    required this.pointerX,
+    required this.borderRadius,
+    required this.title,
+    required this.body,
+    required this.dismissLabel,
+  });
+
+  @override
+  State<_TargetSpotlight> createState() => _TargetSpotlightState();
+}
+
+class _TargetSpotlightState extends State<_TargetSpotlight>
+    with SingleTickerProviderStateMixin {
+  static const double _holePadding = 6;
+  static const double _sideMargin = 20;
+  static const double _gap = 14; // entre le trou et la bulle
+  static const double _arrow = 14;
+
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1400),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final screen = MediaQuery.sizeOf(context);
+    final padding = MediaQuery.paddingOf(context);
+    final hole = RRect.fromRectAndRadius(
+      widget.target.inflate(_holePadding),
+      Radius.circular(widget.borderRadius + _holePadding),
+    );
+
+    // Bulle sous la cible si la place le permet (cas de l'accueil), sinon
+    // du côté où il reste le plus d'espace.
+    final spaceBelow = screen.height - padding.bottom - hole.bottom;
+    final spaceAbove = hole.top - padding.top;
+    final below = spaceBelow >= 190 || spaceBelow >= spaceAbove;
+
+    // Position de la pointe dans la bulle, gardée loin des coins arrondis.
+    final bubbleWidth = screen.width - 2 * _sideMargin;
+    final arrowLeft = (widget.pointerX - _sideMargin - _arrow / 2).clamp(
+      18.0,
+      bubbleWidth - 18 - _arrow,
+    );
+
+    return Material(
+      type: MaterialType.transparency,
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapUp: (d) =>
+                  Navigator.of(context).pop(hole.contains(d.globalPosition)),
+              child: AnimatedBuilder(
+                animation: _pulse,
+                builder: (_, _) => CustomPaint(
+                  painter: _SpotlightPainter(hole: hole, pulse: _pulse.value),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            left: _sideMargin,
+            right: _sideMargin,
+            top: below ? hole.bottom + _gap : null,
+            bottom: below ? null : screen.height - hole.top + _gap,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Positioned(
+                  left: arrowLeft,
+                  top: below ? -_arrow / 2 : null,
+                  bottom: below ? null : -_arrow / 2,
+                  child: Transform.rotate(
+                    angle: 0.785398, // 45°
+                    child: Container(
+                      width: _arrow,
+                      height: _arrow,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                ),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(16, 16, 12, 6),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.28),
+                        blurRadius: 30,
+                        offset: const Offset(0, 12),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: Text(
+                          widget.title,
+                          style: GoogleFonts.poppins(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: const Color(0xFF1A1C2E),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: Text(
+                          widget.body,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            height: 1.45,
+                            color: Colors.grey.shade700,
+                          ),
+                        ),
+                      ),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: () => Navigator.of(context).pop(false),
+                          style: TextButton.styleFrom(foregroundColor: _kGreen),
+                          child: Text(
+                            widget.dismissLabel,
+                            style: GoogleFonts.poppins(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SpotlightPainter extends CustomPainter {
+  final RRect hole;
+  final double pulse; // 0 → 1, en boucle
+
+  _SpotlightPainter({required this.hole, required this.pulse});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final veil = Path.combine(
+      PathOperation.difference,
+      Path()..addRect(Offset.zero & size),
+      Path()..addRRect(hole),
+    );
+    canvas.drawPath(veil, Paint()..color = const Color(0xA80A160F));
+
+    // Liseré fixe + onde qui s'éloigne et s'efface.
+    canvas.drawRRect(
+      hole,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..color = _kGreen.withValues(alpha: 0.9),
+    );
+    canvas.drawRRect(
+      hole.inflate(2 + 8 * pulse),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..color = _kGreen.withValues(alpha: 0.6 * (1 - pulse)),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_SpotlightPainter old) =>
+      old.pulse != pulse || old.hole != hole;
 }
