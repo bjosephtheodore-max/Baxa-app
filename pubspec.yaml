@@ -89,9 +89,7 @@ flutter_native_splash:
   image_dark: "assets/images/baxa_splash.png"
   android_12:
     image: "assets/images/baxa_splash.png"
-    icon_background_color: "#FFFFFF"
     image_dark: "assets/images/baxa_splash.png"
-    icon_background_color_dark: "#FFFFFF"
   web: false
 
 
