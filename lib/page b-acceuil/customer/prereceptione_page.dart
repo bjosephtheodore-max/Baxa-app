@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:baxa/page%20b-acceuil/customer/customer_page.dart';
 import 'package:baxa/page%20b-acceuil/customer/signine_page.dart';
+import 'package:baxa/widgets/legal_links.dart';
 import 'package:baxa/services/locale_service.dart';
 import 'package:baxa/services/location_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -284,7 +285,11 @@ class _PrereceptionePageState extends State<PrereceptionePage> {
                                 ),
                         ),
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 10),
+                      // Information au moment de la collecte du nom
+                      // (loi n° 2008-12, art. 58).
+                      const LegalConsentNote(),
+                      const SizedBox(height: 2),
                       // Client qui a déjà un compte (autre téléphone, app
                       // réinstallée…) : il le retrouve ici.
                       Row(

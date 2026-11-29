@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:baxa/page%20d-d%C3%A9but/choose_page.dart';
 import 'package:baxa/widgets/qr_code_section.dart';
 import 'package:baxa/widgets/account_status_card.dart';
+import 'package:baxa/widgets/legal_links.dart';
 
 // ============================================================
 // STAFF SETTINGS PAGE — version allégée de company_settings_page pour
@@ -197,6 +198,8 @@ class _StaffSettingsPageState extends State<StaffSettingsPage> {
                       ),
                     ],
                   ),
+                  const SizedBox(height: 16),
+                  const LegalLinksRow(),
                   const SizedBox(height: 32),
                 ],
               ),

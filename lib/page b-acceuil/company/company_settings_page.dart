@@ -17,6 +17,7 @@ import 'package:baxa/services/onboarding_service.dart';
 import 'package:baxa/widgets/onboarding_widgets.dart';
 import 'package:baxa/widgets/baxa_date_picker_theme.dart';
 import 'package:baxa/services/geo_address_service.dart';
+import 'package:baxa/widgets/legal_links.dart';
 
 class CompanySettingsPage extends StatefulWidget {
   const CompanySettingsPage({super.key});
@@ -648,6 +649,8 @@ class _CompanySettingsPageState extends State<CompanySettingsPage>
             child: const Text('Quitter Baxa →', style: TextStyle(fontSize: 12)),
           ),
         ),
+        const SizedBox(height: 8),
+        const LegalLinksRow(),
       ],
     );
   }

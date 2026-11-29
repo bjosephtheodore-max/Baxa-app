@@ -14,6 +14,7 @@ import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:baxa/widgets/legal_links.dart';
 
 class PersonaPage extends StatefulWidget {
   const PersonaPage({super.key});
@@ -566,6 +567,8 @@ class _PersonaPageState extends State<PersonaPage> {
                     ),
                   ],
 
+                  const SizedBox(height: 12),
+                  const LegalLinksRow(),
                   const SizedBox(height: 24),
                 ],
               ),

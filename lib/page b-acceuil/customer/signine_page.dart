@@ -18,6 +18,7 @@ import 'package:baxa/services/location_service.dart';
 import 'package:baxa/services/password_rules.dart';
 import 'package:baxa/widgets/password_checklist.dart';
 import 'package:baxa/widgets/profession_picker_sheet.dart';
+import 'package:baxa/widgets/legal_links.dart';
 
 // ── Modes d'authentification téléphone ────────────────────────────────────────
 enum _PhoneStep { enterNumber, enterOtp }
@@ -729,6 +730,11 @@ class _SigninePageState extends State<SigninePage> {
                     const SizedBox(height: 20),
                     _buildLoginToggle(),
                   ],
+
+                  // Information au moment de la collecte (loi n° 2008-12,
+                  // art. 58).
+                  const SizedBox(height: 18),
+                  const LegalConsentNote(),
 
                   const SizedBox(height: 24),
                 ],

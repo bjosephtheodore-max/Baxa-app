@@ -6,6 +6,7 @@ import 'package:baxa/services/firebase/cloud_functions_region.dart';
 import 'package:baxa/services/firebase/otp_cooldown.dart';
 import 'package:baxa/services/phone_number.dart';
 import 'package:baxa/widgets/google_sign_in_button.dart';
+import 'package:baxa/widgets/legal_links.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -752,6 +753,9 @@ class _StaffAuthPageState extends State<StaffAuthPage> {
                   ),
           ),
         ),
+        // Information au moment de la collecte (loi n° 2008-12, art. 58).
+        const SizedBox(height: 14),
+        const LegalConsentNote(),
       ],
     );
   }

@@ -12,6 +12,7 @@ import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:baxa/services/time_zone_service.dart';
+import 'package:baxa/widgets/legal_links.dart';
 
 // Palette de l'onboarding structure (company_onboarding_page.dart) : la page
 // d'inscription en est la dernière étape et doit en garder l'esthétique.
@@ -682,6 +683,11 @@ class SigninPageState extends State<SigninPage> {
                     ),
             ),
           ),
+          // Information au moment de la collecte (loi n° 2008-12, art. 58).
+          if (!_isLoginMode) ...[
+            const SizedBox(height: 10),
+            const LegalConsentNote(action: 'En créant votre compte'),
+          ],
           const SizedBox(height: 4),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
