@@ -289,7 +289,7 @@ class _HouseNotifier extends ChangeNotifier {
   // ── RDV manuel ────────────────────────────────────────────────────────────
   // [clientName] facultatif : vide, le serveur attribue un numéro de passage
   // (« Client n°42 »). Renvoie soit l'erreur à afficher, soit le libellé de
-  // la personne inscrite (son nom, ou « n°42 »).
+  // la personne inscrite (son nom, ou « N°42 »).
   Future<({String? error, String? label})> createManualAppointment(
     String clientName,
     _QueueAgenda queue,
@@ -316,7 +316,7 @@ class _HouseNotifier extends ChangeNotifier {
       final label = typed.isNotEmpty
           ? typed
           : added.ticketNumber != null
-          ? 'n°${added.ticketNumber}'
+          ? 'N°${added.ticketNumber}'
           : added.customerName;
       return (error: null, label: label);
     } on CompanyActionException catch (e) {

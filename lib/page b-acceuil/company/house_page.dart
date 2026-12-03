@@ -1309,10 +1309,12 @@ class _HousePageState extends State<HousePage>
   ) async {
     final res = await _n.createManualAppointment(clientName, queue, slot);
     final error = res.error;
-    // « Inscrit : Awa Diop » ou « Inscrit : n°42 » (nom laissé vide).
-    final success = res.label != null && res.label!.isNotEmpty
-        ? 'Inscrit : ${res.label}'
-        : 'Client ajouté avec succès';
+    // « Awa Diop · 10h15 » ou « N°42 · 10h15 » (nom laissé vide) : ce que
+    // l'agent doit annoncer au client.
+    final label = res.label != null && res.label!.isNotEmpty
+        ? res.label!
+        : 'Client inscrit';
+    final time = DateFormat("H'h'mm").format(slot.start);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -1336,14 +1338,35 @@ class _HousePageState extends State<HousePage>
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: Text(
-                error ?? success,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w500,
-                  fontSize: 13,
-                ),
-              ),
+              child: error != null
+                  ? Text(
+                      error,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w500,
+                        fontSize: 13,
+                      ),
+                    )
+                  // Un nom long est tronqué ; l'heure reste toujours visible.
+                  : DefaultTextStyle.merge(
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 20,
+                      ),
+                      child: Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          Text(' · $time'),
+                        ],
+                      ),
+                    ),
             ),
           ],
         ),
@@ -1832,7 +1855,6 @@ class _SlotDetailDialog extends StatefulWidget {
 class _SlotDetailDialogState extends State<_SlotDetailDialog> {
   List<CustomerEntry>? _customers;
   bool _loadingNames = false;
-  bool _showAddForm = false;
   final _nameCtrl = TextEditingController();
   final _listCtrl = ScrollController();
   late int _reservedCount;
@@ -2061,8 +2083,9 @@ class _SlotDetailDialogState extends State<_SlotDetailDialog> {
               const SizedBox(height: 12),
             ],
 
-            // Formulaire inline ou bouton
-            if (_showAddForm) ...[
+            // Place libre : formulaire d'inscription directement (créneau →
+            // « Inscrire »). Sinon : bouton grisé qui dit pourquoi.
+            if (canAdd) ...[
               // Nom FACULTATIF : laissé vide, le client est inscrit sous son
               // numéro de passage du jour (attribué par le serveur). Pas
               // d'ouverture automatique du clavier.
@@ -2085,10 +2108,7 @@ class _SlotDetailDialogState extends State<_SlotDetailDialog> {
               Row(
                 children: [
                   TextButton(
-                    onPressed: () => setState(() {
-                      _showAddForm = false;
-                      _nameCtrl.clear();
-                    }),
+                    onPressed: () => Navigator.pop(context),
                     child: const Text('Annuler'),
                   ),
                   const SizedBox(width: 8),
@@ -2127,12 +2147,10 @@ class _SlotDetailDialogState extends State<_SlotDetailDialog> {
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton.icon(
-                  onPressed: canAdd
-                      ? () => setState(() => _showAddForm = true)
-                      : null,
+                  onPressed: null,
                   icon: Icon(
                     Icons.person_add_rounded,
-                    color: canAdd ? Colors.white : Colors.grey.shade400,
+                    color: Colors.grey.shade400,
                   ),
                   label: Text(
                     isBlocked
@@ -2141,13 +2159,12 @@ class _SlotDetailDialogState extends State<_SlotDetailDialog> {
                         ? 'Complet'
                         : 'Ajouter un client',
                     style: TextStyle(
-                      color: canAdd ? Colors.white : Colors.grey.shade500,
+                      color: Colors.grey.shade500,
                       fontWeight: FontWeight.w700,
                       fontSize: 15,
                     ),
                   ),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: canAdd ? _green : Colors.grey.shade200,
                     disabledBackgroundColor: Colors.grey.shade200,
                     elevation: 0,
                     padding: const EdgeInsets.symmetric(vertical: 14),
