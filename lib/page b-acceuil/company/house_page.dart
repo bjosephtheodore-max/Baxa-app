@@ -1352,7 +1352,7 @@ class _HousePageState extends State<HousePage>
                       style: const TextStyle(
                         color: Colors.white,
                         fontWeight: FontWeight.w700,
-                        fontSize: 20,
+                        fontSize: 16,
                       ),
                       child: Row(
                         children: [
@@ -1373,6 +1373,10 @@ class _HousePageState extends State<HousePage>
         backgroundColor: const Color(0xFF1A1C2E),
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        // Bandeau de réussite moins haut (même largeur) : il revient souvent.
+        padding: error == null
+            ? const EdgeInsets.symmetric(horizontal: 16, vertical: 7)
+            : null,
         margin: const EdgeInsets.all(16),
         elevation: 4,
         duration: const Duration(seconds: 3),
