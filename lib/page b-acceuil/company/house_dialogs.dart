@@ -417,7 +417,7 @@ class _QuickAddSheetState extends State<_QuickAddSheet> {
               showNameHint: widget.showNameHint,
               onOpen: () => setState(() => _nameOpen = true),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 12),
             SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
