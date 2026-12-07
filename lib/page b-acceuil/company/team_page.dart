@@ -33,8 +33,6 @@ class _TeamPageState extends State<TeamPage> {
   // laissait croire qu'il servait encore.
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _inviteSub;
   Map<String, dynamic>? _latestInvite;
-  String? _usedByName;
-  String? _usedByUid;
 
   // Code d'invitation encore utilisable (actif et non expiré), sinon null.
   String? _activeCode;
@@ -101,12 +99,6 @@ class _TeamPageState extends State<TeamPage> {
               _latestInvite = data;
               _activeCode = _usableCode(data);
             });
-            final usedBy = data?['usedBy'] as String?;
-            if (usedBy != null && usedBy != _usedByUid) {
-              _usedByUid = usedBy;
-              _usedByName = null;
-              _loadUsedByName(usedBy);
-            }
           },
           onError: (e) => debugPrint('TeamPage invite stream error: $e'),
         );
@@ -126,21 +118,6 @@ class _TeamPageState extends State<TeamPage> {
     if (created == null) return null;
     final left = created.add(kInviteValidity).difference(DateTime.now());
     return left.isNegative ? Duration.zero : left;
-  }
-
-  Future<void> _loadUsedByName(String uid) async {
-    try {
-      final doc = await _firestore
-          .collection('companies')
-          .doc(_companyId)
-          .collection('staff')
-          .doc(uid)
-          .get();
-      final name = (doc.data()?['displayName'] as String?)?.trim();
-      if (mounted && uid == _usedByUid && name != null && name.isNotEmpty) {
-        setState(() => _usedByName = name);
-      }
-    } catch (_) {}
   }
 
   // ==============================================================
@@ -571,54 +548,6 @@ class _TeamPageState extends State<TeamPage> {
     return '$base · expire dans $when';
   }
 
-  /// Pourquoi il n'y a plus de code utilisable : utilisé ou expiré.
-  List<Widget> _buildInviteStatus() {
-    final invite = _latestInvite;
-    if (invite == null) return const [];
-    final String text;
-    final IconData icon;
-    final Color color;
-    if (invite['usedBy'] != null) {
-      final who = _usedByName ?? 'un membre';
-      text = 'Code ${invite['code'] ?? ''} utilisé par $who.';
-      icon = Icons.check_circle_rounded;
-      color = _green;
-    } else if (invite['active'] == true &&
-        _inviteTimeLeft(invite) == Duration.zero) {
-      text = 'Le code ${invite['code'] ?? ''} a expiré (valable 48 h).';
-      icon = Icons.timer_off_outlined;
-      color = Colors.orange.shade800;
-    } else {
-      return const [];
-    }
-    return [
-      Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.08),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Row(
-          children: [
-            Icon(icon, color: color, size: 20),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                text,
-                style: TextStyle(
-                  fontSize: 13,
-                  color: color,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-      const SizedBox(height: 12),
-    ];
-  }
 
   Widget _buildInviteCard() {
     return Container(
@@ -754,7 +683,6 @@ class _TeamPageState extends State<TeamPage> {
               ],
             ),
           ] else ...[
-            ..._buildInviteStatus(),
             SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
