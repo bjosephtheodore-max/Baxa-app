@@ -1859,6 +1859,7 @@ class _SlotDetailDialog extends StatefulWidget {
 class _SlotDetailDialogState extends State<_SlotDetailDialog> {
   List<CustomerEntry>? _customers;
   bool _loadingNames = false;
+  bool _nameOpen = false;
   final _nameCtrl = TextEditingController();
   final _listCtrl = ScrollController();
   late int _reservedCount;
@@ -2090,23 +2091,13 @@ class _SlotDetailDialogState extends State<_SlotDetailDialog> {
             // Place libre : formulaire d'inscription directement (créneau →
             // « Inscrire »). Sinon : bouton grisé qui dit pourquoi.
             if (canAdd) ...[
-              // Nom FACULTATIF : laissé vide, le client est inscrit sous son
-              // numéro de passage du jour (attribué par le serveur). Pas
-              // d'ouverture automatique du clavier.
-              TextField(
+              // Nom FACULTATIF : sans nom, le client est inscrit sous son
+              // numéro de passage du jour (attribué par le serveur).
+              _OptionalClientName(
+                open: _nameOpen,
                 controller: _nameCtrl,
-                textCapitalization: TextCapitalization.words,
-                decoration: InputDecoration(
-                  labelText: 'Nom du client (facultatif)',
-                  hintText: widget.showNameHint ? 'Ex : Jean Dupont' : null,
-                  helperText: 'Laissez vide : un numéro sera attribué',
-                  prefixIcon: const Icon(Icons.person_outline_rounded),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  filled: true,
-                  fillColor: Colors.grey.shade50,
-                ),
+                showNameHint: widget.showNameHint,
+                onOpen: () => setState(() => _nameOpen = true),
               ),
               const SizedBox(height: 12),
               Row(

@@ -157,6 +157,63 @@ Future<bool> _showModifDialog(
 }
 
 // ── Bottom sheet : ajout rapide via FAB — carousel des créneaux disponibles ───
+// ── Nom du client, FACULTATIF (inscription au guichet) ───────────────────────
+// « Inscrire » seul suffit : le serveur attribue un numéro de passage. Le
+// champ n'est donc pas affiché d'office (il laissait croire le nom
+// obligatoire) : une bande « + Ajouter un nom », cliquable sur toute sa
+// largeur, l'ouvre — et le clavier avec, puisqu'on a choisi d'écrire.
+// Partagé par le « + » (_QuickAddSheet) et le panneau d'un créneau.
+class _OptionalClientName extends StatelessWidget {
+  final bool open;
+  final TextEditingController controller;
+  final bool showNameHint;
+  final VoidCallback onOpen;
+
+  const _OptionalClientName({
+    required this.open,
+    required this.controller,
+    required this.showNameHint,
+    required this.onOpen,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (open) {
+      return TextField(
+        controller: controller,
+        autofocus: true,
+        textCapitalization: TextCapitalization.words,
+        decoration: InputDecoration(
+          labelText: 'Nom du client',
+          hintText: showNameHint ? 'Ex : Jean Dupont' : null,
+          prefixIcon: const Icon(Icons.person_outline_rounded),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+          filled: true,
+          fillColor: Colors.grey.shade50,
+        ),
+      );
+    }
+    return SizedBox(
+      width: double.infinity,
+      height: 48,
+      child: TextButton(
+        onPressed: onOpen,
+        style: TextButton.styleFrom(
+          backgroundColor: const Color(0xFFF1F5F2),
+          foregroundColor: const Color(0xFF3F7A51),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+        child: const Text(
+          '+ Ajouter un nom',
+          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+        ),
+      ),
+    );
+  }
+}
+
 class _QuickAddSheet extends StatefulWidget {
   final _QueueAgenda queue;
   final List<AgendaSlot> availableSlots;
@@ -180,6 +237,7 @@ class _QuickAddSheet extends StatefulWidget {
 
 class _QuickAddSheetState extends State<_QuickAddSheet> {
   final _nameController = TextEditingController();
+  bool _nameOpen = false;
   late final PageController _pageController;
   int _currentIndex = 0;
 
@@ -353,24 +411,11 @@ class _QuickAddSheetState extends State<_QuickAddSheet> {
             ),
 
             const SizedBox(height: 16),
-            // Champ nom — FACULTATIF : laissé vide, le client est inscrit
-            // sous son numéro de passage du jour (attribué par le serveur).
-            // Pas d'ouverture automatique du clavier : « + » puis
-            // « Inscrire » suffisent ; on touche le champ pour saisir un nom.
-            TextField(
+            _OptionalClientName(
+              open: _nameOpen,
               controller: _nameController,
-              textCapitalization: TextCapitalization.words,
-              decoration: InputDecoration(
-                labelText: 'Nom du client (facultatif)',
-                hintText: widget.showNameHint ? 'Ex : Jean Dupont' : null,
-                helperText: 'Laissez vide : un numéro sera attribué',
-                prefixIcon: const Icon(Icons.person_outline_rounded),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                filled: true,
-                fillColor: Colors.grey.shade50,
-              ),
+              showNameHint: widget.showNameHint,
+              onOpen: () => setState(() => _nameOpen = true),
             ),
             const SizedBox(height: 20),
             SizedBox(
